@@ -89,28 +89,32 @@ router.post('/extract-prescription', upload.single('prescriptionImage'), async (
       const matchedMedicines = [];
 
       allMedicines.forEach(med => {
-        const medNameLower = med.name.toLowerCase();  // Normalize medicine name
+        const medNameLower = med.name.toLowerCase();
 
-        // Check for substring match
-        words.forEach(word => {
-          if (medNameLower.includes(word)) {
-            // If a substring match is found, add to matchedMedicines only if not already added
-            if (!matchedMedicines.some(existingMed => existingMed.name.toLowerCase() === med.name.toLowerCase())) {
-              matchedMedicines.push(med);
-            }
-            return; // No need to continue checking other words if a match is found
-          }
-        });
+        // 1. Exact whole-word match (Best for clear text)
+        // This regex ensures we match the full medicine name as a distinct word
+        const wholeWordRegex = new RegExp(`\\b${medNameLower.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&')}\\b`, 'i');
+        if (wholeWordRegex.test(cleanedText)) {
+          matchedMedicines.push(med);
+          return;
+        }
 
-        // If no substring match, check for fuzzy match using string-similarity
-        if (matchedMedicines.indexOf(med) === -1) {
-          const similarity = stringSimilarity.compareTwoStrings(cleanedText, medNameLower);
-          if (similarity > 0.6) { // Threshold for fuzzy matching
-            // Only add if not already in the list
-            if (!matchedMedicines.some(existingMed => existingMed.name.toLowerCase() === med.name.toLowerCase())) {
-              matchedMedicines.push(med);
-            }
+        // 2. Word-by-word fuzzy matching (Best for handling OCR typos)
+        // We check each word from the prescription against the medicine name
+        for (const word of words) {
+          if (word.length < 4) continue; // Ignore short words (a, the, etc.) to prevent false matches
+          
+          const similarity = stringSimilarity.compareTwoStrings(word, medNameLower);
+          if (similarity > 0.8) { // High threshold to ensure accuracy
+            matchedMedicines.push(med);
+            return;
           }
+        }
+
+        // 3. Substring match (Only for longer names to avoid false positives)
+        if (medNameLower.length > 5 && cleanedText.includes(medNameLower)) {
+          matchedMedicines.push(med);
+          return;
         }
       });
 
